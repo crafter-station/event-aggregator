@@ -15,3 +15,10 @@ export function selectDueForAutoRefresh<T extends RefreshCandidate>(rows: T[], n
     .filter((r) => !r.last_sync_attempted_at || Date.parse(r.last_sync_attempted_at) <= cutoff)
     .sort((a, b) => (a.last_sync_attempted_at ? Date.parse(a.last_sync_attempted_at) : 0) - (b.last_sync_attempted_at ? Date.parse(b.last_sync_attempted_at) : 0));
 }
+
+export const MAX_REFRESH_CHAIN_DEPTH = 500;
+
+/** Chain another run only while it makes progress, work is ready, and the chain is bounded. */
+export function shouldContinueRefresh(state: { processed: number; ready: number; depth: number }): boolean {
+  return state.processed > 0 && state.ready > 0 && state.depth < MAX_REFRESH_CHAIN_DEPTH;
+}

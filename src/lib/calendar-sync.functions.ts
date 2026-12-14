@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import type { Json } from "@/integrations/supabase/types";
 import { parseBulkSourcesReport } from "./owner-curated-catalog";
 
 export const listSyncSources = createServerFn({ method: "GET" })
@@ -9,7 +10,12 @@ export const listSyncSources = createServerFn({ method: "GET" })
     const { ensureOwnerCuratedCatalog, listSyncSourcesForUser } =
       await import("./calendar-sync.server");
     await ensureOwnerCuratedCatalog(context.userId);
-    return listSyncSourcesForUser(context.userId);
+    const sources = await listSyncSourcesForUser(context.userId);
+    // source_metadata is plain JSON from the database; type it so it serializes.
+    return sources.map((source) => ({
+      ...source,
+      source_metadata: source.source_metadata as { [key: string]: Json } | null,
+    }));
   });
 
 export const importBulkSources = createServerFn({ method: "POST" })

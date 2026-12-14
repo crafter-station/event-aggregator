@@ -32,3 +32,7 @@ Web, directories, design and external review (hunter-mode principles, used as re
 - Agent first for anything with an MCP or API surface.
 - Do not name private brands or people in public output.
 - For PRs to external awesome lists, draft the PR and review notes. Ignacio sends.
+
+Scheduled refresh
+- The refresh hook drains the sync queue by re-invoking itself through `source_refresh_tick` (pg_net) and is the only caller that schedules work; pg_cron only fires the first run. Why: frequent polling timers keep the database billed while idle. Do not call the hook from the dev server: it reschedules the production timer.
+- Page large `event_sources` reads by key (`id > last`), never by OFFSET. Why: OFFSET re-joined and re-sorted the whole library on every page.

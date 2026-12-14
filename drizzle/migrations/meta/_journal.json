@@ -8,6 +8,13 @@
       "when": 1793134377981,
       "tag": "0000_enable_cron",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797277526035,
+      "tag": "0001_optimize_refresh_and_indexes",
+      "breakpoints": true
     }
   ]
 }

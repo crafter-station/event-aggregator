@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { selectDueForAutoRefresh } from "../scheduled-refresh";
+import { selectDueForAutoRefresh, shouldContinueRefresh } from "../scheduled-refresh";
 
 const now = Date.parse("2026-10-27T06:00:00Z");
 const daysAgo = (d: number) => new Date(now - d * 86400000).toISOString();
@@ -16,5 +16,16 @@ describe("auto refresh every 3 days", () => {
   it("oldest first, never-synced before all", () => {
     const ids = selectDueForAutoRefresh([row("a", daysAgo(4)), row("b", null), row("c", daysAgo(9))], now).map((r) => r.id);
     expect(ids).toEqual(["b", "c", "a"]);
+  });
+});
+
+describe("queue drain chaining", () => {
+  it("continues only while a run made progress and jobs are ready", () => {
+    expect(shouldContinueRefresh({ processed: 1, ready: 3, depth: 0 })).toBe(true);
+    expect(shouldContinueRefresh({ processed: 0, ready: 3, depth: 0 })).toBe(false);
+    expect(shouldContinueRefresh({ processed: 1, ready: 0, depth: 0 })).toBe(false);
+  });
+  it("stops at the chain depth cap", () => {
+    expect(shouldContinueRefresh({ processed: 1, ready: 3, depth: 500 })).toBe(false);
   });
 });

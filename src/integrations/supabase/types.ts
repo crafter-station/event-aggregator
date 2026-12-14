@@ -1082,9 +1082,14 @@ export type Database = {
         }
         Returns: string
       }
+      request_source_refresh: { Args: { p_depth?: number }; Returns: number }
       resolve_user_calendar_row_id: {
         Args: { p_identifier: string; p_user_id: string }
         Returns: string
+      }
+      source_refresh_tick: {
+        Args: { p_depth?: number; p_more: boolean }
+        Returns: undefined
       }
     }
     Enums: {

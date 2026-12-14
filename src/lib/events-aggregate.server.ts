@@ -130,27 +130,33 @@ async function collectEventSourceInputsForUser(
     // skip it — it was the bulk of the bytes moved for 4k+ events.
     const withPayload = opts.includePayload !== false;
     const select =
-      `calendar_row_id,calendar_public_id,calendar_name,source_type,provider,source_url,external_event_id,provider_event_id,host_name,${withPayload ? "payload," : ""}last_synced_at,` +
+      `id,calendar_row_id,calendar_public_id,calendar_name,source_type,provider,source_url,external_event_id,provider_event_id,host_name,${withPayload ? "payload," : ""}last_synced_at,` +
       "canonical_events!inner(id,luma_event_id,name,url,cover_url,start_at,end_at,city,description,timezone,language_code,country_code,region,venue_name,venue_address,latitude,longitude,is_online,event_format,topics,audience,level,enrichment)";
     // PostgREST caps a single response at 1000 rows; page explicitly so large
-    // libraries are not silently truncated.
+    // libraries are not silently truncated. Keyset paging (id > last id): an
+    // OFFSET made every page re-join and re-sort the whole library.
     const PAGE = 1000;
     const data: unknown[] = [];
-    for (let offset = 0; ; offset += PAGE) {
-      const { data: page, error } = await supabaseAdmin
+    let afterId: string | null = null;
+    for (;;) {
+      let query = supabaseAdmin
         .from("event_sources" as never)
         .select(select)
         .eq("user_id", userId)
         .in("calendar_row_id", selectedRowIds)
         .order("id", { ascending: true })
-        .range(offset, offset + PAGE - 1);
+        .limit(PAGE);
+      if (afterId) query = query.gt("id", afterId);
+      const { data: page, error } = await query;
       if (error) {
         if (/schema cache|does not exist/i.test(error.message)) break;
         throw new Error(error.message);
       }
-      const rowsPage = (page as unknown[] | null) ?? [];
+      const rowsPage = (page as unknown as Array<{ id: string }> | null) ?? [];
       data.push(...rowsPage);
-      if (rowsPage.length < PAGE) break;
+      const last = rowsPage[rowsPage.length - 1];
+      if (rowsPage.length < PAGE || !last) break;
+      afterId = last.id;
     }
 
 

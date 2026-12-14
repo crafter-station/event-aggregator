@@ -1493,17 +1493,26 @@ export async function recoverOrphanQueuedSources(): Promise<number> {
     .is("merged_into_id", null)
     .limit(500);
   if (error) throw new Error(error.message);
+  const rows = (stuck as Array<{ id: string; user_id: string }> | null) ?? [];
+  if (rows.length === 0) return 0;
+  // One lookup for all stuck sources instead of one count query per source.
+  const { data: active, error: activeError } = await supabaseAdmin
+    .from("event_sync_jobs" as never)
+    .select("source_id")
+    .in("status", ["queued", "running"])
+    .in(
+      "source_id",
+      rows.map((row) => row.id),
+    );
+  if (activeError) throw new Error(activeError.message);
+  const withJob = new Set(
+    ((active as Array<{ source_id: string }> | null) ?? []).map((job) => job.source_id),
+  );
   let recovered = 0;
-  for (const row of (stuck as Array<{ id: string; user_id: string }> | null) ?? []) {
-    const { count } = await supabaseAdmin
-      .from("event_sync_jobs" as never)
-      .select("id", { count: "exact", head: true })
-      .eq("source_id", row.id)
-      .in("status", ["queued", "running"]);
-    if (!count) {
-      await enqueueSource(row.user_id, row.id, "scheduled");
-      recovered += 1;
-    }
+  for (const row of rows) {
+    if (withJob.has(row.id)) continue;
+    await enqueueSource(row.user_id, row.id, "scheduled");
+    recovered += 1;
   }
   return recovered;
 }
@@ -1556,4 +1565,16 @@ export async function enqueueDueSources(): Promise<number> {
   const rows = (data as Array<{ id: string; user_id: string }> | null) ?? [];
   for (const row of rows) await enqueueSource(row.user_id, row.id, "scheduled");
   return rows.length;
+}
+
+/** Queued jobs that can run right now (not waiting on a retry delay). */
+export async function countReadySyncJobs(): Promise<number> {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { count, error } = await supabaseAdmin
+    .from("event_sync_jobs" as never)
+    .select("id", { count: "exact", head: true })
+    .eq("status", "queued")
+    .lte("scheduled_at", new Date().toISOString());
+  if (error) throw new Error(error.message);
+  return count ?? 0;
 }

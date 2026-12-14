@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { timingSafeEqual } from "crypto";
-import { selectDueForAutoRefresh } from "@/lib/scheduled-refresh";
+import { selectDueForAutoRefresh, shouldContinueRefresh } from "@/lib/scheduled-refresh";
 
 const TIME_BUDGET_MS = 25_000;
 
@@ -21,8 +21,12 @@ export const Route = createFileRoute("/api/public/hooks/refresh-sources")({
         if (!authorized(request)) return Response.json({ error: "Unauthorized" }, { status: 401 });
         const started = Date.now();
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        const depth = await request
+          .json()
+          .then((body: unknown) => Number((body as { depth?: unknown } | null)?.depth) || 0)
+          .catch(() => 0);
         const {
-          enqueueDueSources,
+          countReadySyncJobs,
           enqueueSource,
           processNextSyncJob,
           recoverOrphanQueuedSources,
@@ -30,7 +34,6 @@ export const Route = createFileRoute("/api/public/hooks/refresh-sources")({
         } = await import("@/lib/calendar-sync.server");
         const recoveredLeases = await recoverStaleSyncLeases();
         const recoveredOrphans = await recoverOrphanQueuedSources();
-        const dueEnqueued = await enqueueDueSources();
         const { data, error } = await supabaseAdmin
           .from("user_luma_calendars")
           .select("id,user_id,sync_status,last_sync_attempted_at")
@@ -43,10 +46,22 @@ export const Route = createFileRoute("/api/public/hooks/refresh-sources")({
           await enqueueSource(row.user_id, row.id, "scheduled", undefined, "maintenance");
         let processed = 0;
         while (Date.now() - started < TIME_BUDGET_MS && (await processNextSyncJob())) processed++;
+        // The timer fires once a day. While runnable jobs remain, ask the
+        // database to call this hook again so the queue drains in one go and
+        // the database can go idle afterwards. The same call retires the old
+        // hourly timer. Failing here only delays the rest to the next run.
+        const ready = await countReadySyncJobs();
+        const more = shouldContinueRefresh({ processed, ready, depth });
+        const { error: tickError } = await supabaseAdmin.rpc(
+          "source_refresh_tick" as never,
+          { p_more: more, p_depth: depth + 1 } as never,
+        );
+        if (tickError) console.warn("[refresh-sources] tick failed", tickError.message);
         return Response.json({
           queued: due.length,
           processed,
-          dueEnqueued,
+          ready,
+          continued: more && !tickError,
           recoveredLeases,
           recoveredOrphans,
         });
